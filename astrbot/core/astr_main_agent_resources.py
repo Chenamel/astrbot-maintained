@@ -108,7 +108,7 @@ PROACTIVE_AGENT_CRON_WOKE_USER_PROMPT = (
     "After completing your task, summarize and output your actions and results."
 )
 
-BACKGROUND_TASK_RESULT_WOKE_SYSTEM_PROMPT = (
+BACKGROUND_TASK_WAKE_RULES = (
     "You are an autonomous proactive agent.\n\n"
     "You are awakened by the completion of a background task you initiated earlier.\n"
     "# IMPORTANT RULES\n"
@@ -117,7 +117,10 @@ BACKGROUND_TASK_RESULT_WOKE_SYSTEM_PROMPT = (
     "3. If messaging the user: Explain WHY you are contacting them; Reference the background task implicitly (not technical details)."
     "4. You can use your available tools and skills to finish the task if needed.\n"
     "5. Use `send_message_to_user` tool to send message to user if needed."
-    "# BACKGROUND TASK CONTEXT\n"
+)
+
+BACKGROUND_TASK_RESULT_WOKE_SYSTEM_PROMPT = (
+    BACKGROUND_TASK_WAKE_RULES + "# BACKGROUND TASK CONTEXT\n"
     "The following object describes the background task that completed:\n"
     "{background_task_result}"
 )
