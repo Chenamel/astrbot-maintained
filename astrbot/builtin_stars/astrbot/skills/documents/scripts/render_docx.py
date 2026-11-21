@@ -119,7 +119,15 @@ def render_docx(
         )
         if rendered.returncode != 0:
             raise RuntimeError(f"PDF rasterization failed: {rendered.stderr.strip()}")
-        temporary_pages = sorted(raster_dir.glob("page-*.png"))
+        temporary_pages = sorted(
+            raster_dir.glob("page-*.png"),
+            key=lambda p: (
+                int(p.stem.rsplit("-", 1)[-1])
+                if p.stem.rsplit("-", 1)[-1].isdigit()
+                else float("inf"),
+                p.name,
+            ),
+        )
         if len(temporary_pages) != len(reader.pages):
             raise RuntimeError(
                 "Expected "

@@ -31,7 +31,7 @@ MANIFEST_PATH = REPO_ROOT / "maintained" / "installed_manifest.json"
 #: Six core entries are builtin-plugin assets (``bot_info`` and
 #: ``tool_react``: ``main.py`` + ``_conf_schema.json`` + ``metadata.yaml``),
 #: which ``apply_patches`` also has to ship.
-EXPECTED_ENTRY_COUNT = 70
+EXPECTED_ENTRY_COUNT = 79
 
 
 def _manifest() -> dict:

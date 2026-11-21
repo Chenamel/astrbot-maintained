@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import os
 import uuid
 from typing import TypedDict, TypeVar
@@ -154,7 +155,7 @@ class AstrBotConfigManager:
         if not umo:
             return self.confs["default"]
         if isinstance(umo, MessageSession):
-            umo = f"{umo.platform_id}:{umo.message_type}:{umo.session_id}"
+            umo = str(umo)
 
         uuid_ = self._load_conf_mapping(umo)["id"]
 
@@ -172,7 +173,7 @@ class AstrBotConfigManager:
     def get_conf_info(self, umo: str | MessageSession) -> ConfInfo:
         """获取指定 umo 的配置文件元数据"""
         if isinstance(umo, MessageSession):
-            umo = f"{umo.platform_id}:{umo.message_type}:{umo.session_id}"
+            umo = str(umo)
 
         return self._load_conf_mapping(umo)
 
@@ -190,7 +191,7 @@ class AstrBotConfigManager:
 
     async def create_conf(
         self,
-        config: dict = DEFAULT_CONFIG,
+        config: dict | None = None,
         name: str | None = None,
     ) -> str:
         """Create and persist a configuration profile.
@@ -206,7 +207,10 @@ class AstrBotConfigManager:
             conf_uuid = str(uuid.uuid4())
             conf_file_name = f"abconf_{conf_uuid}.json"
             conf_path = os.path.join(get_astrbot_config_path(), conf_file_name)
-            conf = AstrBotConfig(config_path=conf_path, default_config=config)
+            # Deep-copying DEFAULT_CONFIG avoids mutating the global template;
+            # migrate_config_on_load is intentionally skipped for fresh profiles.
+            default_config = copy.deepcopy(DEFAULT_CONFIG) if config is None else config
+            conf = AstrBotConfig(config_path=conf_path, default_config=default_config)
             conf.save_config()
             await self._save_conf_mapping(
                 conf_file_name,

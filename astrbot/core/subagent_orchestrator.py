@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from typing import TYPE_CHECKING, Any
 
 from astrbot import logger
@@ -43,6 +44,12 @@ class SubAgentOrchestrator:
 
             name = str(item.get("name", "")).strip()
             if not name:
+                continue
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,52}", name):
+                logger.warning(
+                    "Invalid subagent name %r (must match ^[A-Za-z0-9_-]{1,52}$ so transfer_to_<name> fits within 64 chars), skipping.",
+                    name,
+                )
                 continue
 
             persona_id = item.get("persona_id")

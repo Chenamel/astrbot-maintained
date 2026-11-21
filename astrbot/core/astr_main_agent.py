@@ -222,6 +222,8 @@ class MainAgentBuildConfig:
     sanitize_context_by_modalities: bool = False
     """Whether to sanitize the context based on the provider's supported modalities.
     This will remove unsupported message types(e.g. image) from the context to prevent issues."""
+    kb_enabled: bool = True
+    """Whether to run knowledge base retrieval or inject KB tools for this request."""
     kb_agentic_mode: bool = False
     """Whether to use agentic mode for knowledge base retrieval.
     This will inject the knowledge base query tool into the main agent's toolset to allow dynamic querying."""
@@ -356,6 +358,8 @@ async def _apply_kb(
     plugin_context: Context,
     config: MainAgentBuildConfig,
 ) -> None:
+    if not config.kb_enabled:
+        return
     if not config.kb_agentic_mode:
         if req.prompt is None or not req.prompt.strip():
             return

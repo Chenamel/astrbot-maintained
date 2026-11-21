@@ -110,7 +110,7 @@ def check_disabled_plugins(root: Path) -> bool:
     if not db.exists():
         return _check("数据库", False, "缺失")
     try:
-        with sqlite3.connect(f"file:{db}?mode=ro", uri=True) as con:
+        with sqlite3.connect(f"{Path(db).resolve().as_uri()}?mode=ro", uri=True) as con:
             row = con.execute(
                 "SELECT value FROM preferences WHERE key='inactivated_plugins'"
             ).fetchone()

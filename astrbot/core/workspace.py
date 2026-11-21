@@ -29,7 +29,21 @@ def normalize_umo_for_workspace(umo: str) -> str:
         Filesystem-safe workspace directory name.
     """
     normalized = re.sub(r"[^A-Za-z0-9._-]+", "_", umo.strip())
-    return normalized or "unknown"
+    normalized = re.sub(r"\.{2,}", "_", normalized)
+    normalized = normalized.strip(".")
+    if not normalized:
+        return "unknown"
+    reserved = {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        *(f"COM{i}" for i in range(1, 10)),
+        *(f"LPT{i}" for i in range(1, 10)),
+    }
+    if normalized.split(".", 1)[0].upper() in reserved:
+        normalized = f"_{normalized}"
+    return normalized
 
 
 def normalize_project_workspace_type(value: Any) -> str:

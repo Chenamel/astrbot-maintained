@@ -703,7 +703,8 @@ class LogManager:
                             "[{extra[source_file]}:{extra[source_line]}]: <level>{message}</level>"
                         ),
                     )
-                    _loguru.remove(cls._console_sink_id)
+                    if cls._console_sink_id is not None:
+                        _loguru.remove(cls._console_sink_id)
                     cls._console_sink_id = new_sink_id
             except Exception:
                 pass

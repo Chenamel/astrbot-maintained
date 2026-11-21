@@ -270,6 +270,7 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
         )
 
         self.provider = provider
+        self._step_provider: Provider | None = None
         self.fallback_providers: list[Provider] = []
         seen_provider_ids: set[str] = {str(provider.provider_config.get("id", ""))}
         for fallback_provider in fallback_providers or []:
@@ -535,12 +536,18 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
             await asyncio.gather(abort_task, return_exceptions=True)
 
     async def _iter_llm_responses(
-        self, *, include_model: bool = True
+        self,
+        *,
+        include_model: bool = True,
+        provider: Provider | None = None,
     ) -> T.AsyncGenerator[LLMResponse, None]:
         """Yields chunks *and* a final LLMResponse."""
+        active_provider = provider or self.provider
         payload = {
-            "contexts": self._sanitize_contexts_for_provider(self.run_context.messages),
-            "func_tool": self._func_tool_for_provider(),
+            "contexts": self._sanitize_contexts_for_provider(
+                self.run_context.messages, provider=active_provider
+            ),
+            "func_tool": self._func_tool_for_provider(provider=active_provider),
             "session_id": self.req.session_id,
             "conversation_id": (
                 self.req.conversation.cid if self.req.conversation else None
@@ -553,7 +560,7 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
             # For primary provider we keep explicit model selection if provided.
             payload["model"] = self.req.model
         if self.streaming:
-            stream = self.provider.text_chat_stream(**payload)
+            stream = active_provider.text_chat_stream(**payload)
             try:
                 while True:
                     try:
@@ -566,7 +573,7 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
             finally:
                 await self._close_executor(stream)
         else:
-            resp = await self._await_or_stop(self.provider.text_chat(**payload))
+            resp = await self._await_or_stop(active_provider.text_chat(**payload))
             if resp is not None:
                 yield resp
 
@@ -601,7 +608,7 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
                     self.provider.provider_config.get("id", "<unknown>"),
                     candidate_id,
                 )
-            self.provider = candidate
+            active_provider = candidate
             try:
                 retrying = AsyncRetrying(
                     retry=retry_if_exception_type(EmptyModelOutputError),
@@ -621,9 +628,11 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
                     with attempt:
                         try:
                             async for resp in self._iter_llm_responses(
-                                include_model=idx == 0
+                                include_model=idx == 0,
+                                provider=active_provider,
                             ):
                                 if resp.is_chunk:
+                                    self._step_provider = active_provider
                                     has_stream_output = True
                                     yield resp
                                     continue
@@ -640,6 +649,7 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
                                     )
                                     break
 
+                                self._step_provider = active_provider
                                 self._sanitize_malformed_tool_calls(resp)
                                 yield resp
                                 return
@@ -692,27 +702,33 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
     def _sanitize_contexts_for_provider(
         self,
         contexts: list[Message] | list[dict[str, T.Any]],
+        *,
+        provider: Provider | None = None,
     ) -> list[Message] | list[dict[str, T.Any]]:
-        modalities = self.provider.provider_config.get("modalities", None)
+        active_provider = provider or self.provider
+        modalities = active_provider.provider_config.get("modalities", None)
         if (
             not modalities
         ):  # Unconfigured (None or empty list) defaults to support all modalities
             return contexts
         sanitized_contexts, stats = sanitize_contexts_by_modalities(
             contexts,
-            self.provider.provider_config.get("modalities", None),
+            active_provider.provider_config.get("modalities", None),
         )
         log_context_sanitize_stats(stats)
         return sanitized_contexts
 
-    def _func_tool_for_provider(self) -> ToolSet | None:
+    def _func_tool_for_provider(
+        self, *, provider: Provider | None = None
+    ) -> ToolSet | None:
         if not self.req.func_tool:
             return None
-        modalities = self.provider.provider_config.get("modalities", None)
+        active_provider = provider or self.provider
+        modalities = active_provider.provider_config.get("modalities", None)
         if isinstance(modalities, list) and modalities and "tool_use" not in modalities:
             logger.debug(
                 "Provider %s does not support tool_use, clearing tools for request.",
-                self.provider,
+                active_provider,
             )
             return None
         return self.req.func_tool
@@ -854,6 +870,8 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
         """
         if not self.req:
             raise ValueError("Request is not set. Please call reset() first.")
+
+        self._step_provider = self.provider
 
         if self._step_budget_max is not None:
             self._step_budget_used += 1
@@ -1239,24 +1257,25 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
                     completion_text="这次工具连续失败，没能完成。请补充所需参数后再试。",
                 )
                 try:
+                    step_provider = self._step_provider or self.provider
+                    closing_kwargs: dict[str, T.Any] = {
+                        "contexts": self._sanitize_contexts_for_provider(
+                            self.run_context.messages, provider=step_provider
+                        ),
+                        "func_tool": None,
+                        "session_id": self.req.session_id,
+                        "abort_signal": self._abort_signal,
+                        "request_max_retries": 0,
+                        # The closing message still answers the same
+                        # turn, so it keeps the quoted text and image
+                        # notes even though tools are gone.
+                        "extra_user_content_parts": (self.req.extra_user_content_parts),
+                    }
+                    if step_provider is self.provider:
+                        closing_kwargs["model"] = self.req.model
                     generated = await self._await_or_stop(
                         asyncio.wait_for(
-                            self.provider.text_chat(
-                                contexts=self._sanitize_contexts_for_provider(
-                                    self.run_context.messages
-                                ),
-                                func_tool=None,
-                                model=self.req.model,
-                                session_id=self.req.session_id,
-                                abort_signal=self._abort_signal,
-                                request_max_retries=0,
-                                # The closing message still answers the same
-                                # turn, so it keeps the quoted text and image
-                                # notes even though tools are gone.
-                                extra_user_content_parts=(
-                                    self.req.extra_user_content_parts
-                                ),
-                            ),
+                            step_provider.text_chat(**closing_kwargs),
                             timeout=AUXILIARY_LLM_TIMEOUT_SEC,
                         )
                     )
@@ -1788,18 +1807,23 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
                 self._tool_schema_param_set, tool_names
             )
             if param_subset.tools and tool_names:
+                step_provider = self._step_provider or self.provider
                 contexts = self._build_tool_requery_context(tool_names)
+                requery_kwargs: dict[str, T.Any] = {
+                    "contexts": self._sanitize_contexts_for_provider(
+                        contexts, provider=step_provider
+                    ),
+                    "func_tool": param_subset,
+                    "session_id": self.req.session_id,
+                    "extra_user_content_parts": self.req.extra_user_content_parts,
+                    # tool_choice="required",
+                    "abort_signal": self._abort_signal,
+                    "request_max_retries": self.request_max_retries,
+                }
+                if step_provider is self.provider:
+                    requery_kwargs["model"] = self.req.model
                 requery_resp = await self._await_or_stop(
-                    self.provider.text_chat(
-                        contexts=self._sanitize_contexts_for_provider(contexts),
-                        func_tool=param_subset,
-                        model=self.req.model,
-                        session_id=self.req.session_id,
-                        extra_user_content_parts=self.req.extra_user_content_parts,
-                        # tool_choice="required",
-                        abort_signal=self._abort_signal,
-                        request_max_retries=self.request_max_retries,
-                    )
+                    step_provider.text_chat(**requery_kwargs)
                 )
                 if requery_resp:
                     llm_resp = requery_resp
@@ -1819,19 +1843,21 @@ class ToolLoopAgentRunner(BaseAgentRunner[TContext]):
                         tool_names,
                         extra_instruction=self.SKILLS_LIKE_REQUERY_REPAIR_INSTRUCTION,
                     )
+                    repair_kwargs: dict[str, T.Any] = {
+                        "contexts": self._sanitize_contexts_for_provider(
+                            repair_contexts, provider=step_provider
+                        ),
+                        "func_tool": param_subset,
+                        "session_id": self.req.session_id,
+                        "extra_user_content_parts": self.req.extra_user_content_parts,
+                        # tool_choice="required",
+                        "abort_signal": self._abort_signal,
+                        "request_max_retries": self.request_max_retries,
+                    }
+                    if step_provider is self.provider:
+                        repair_kwargs["model"] = self.req.model
                     repair_resp = await self._await_or_stop(
-                        self.provider.text_chat(
-                            contexts=self._sanitize_contexts_for_provider(
-                                repair_contexts
-                            ),
-                            func_tool=param_subset,
-                            model=self.req.model,
-                            session_id=self.req.session_id,
-                            extra_user_content_parts=self.req.extra_user_content_parts,
-                            # tool_choice="required",
-                            abort_signal=self._abort_signal,
-                            request_max_retries=self.request_max_retries,
-                        )
+                        step_provider.text_chat(**repair_kwargs)
                     )
                     if repair_resp:
                         llm_resp = repair_resp

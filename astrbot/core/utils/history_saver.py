@@ -17,9 +17,21 @@ async def persist_agent_history(
     if not req or not req.conversation:
         return
 
+    latest_conv = None
+    try:
+        latest_conv = await conversation_manager.get_conversation(
+            event.unified_msg_origin,
+            req.conversation.cid,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Failed to reload latest conversation history: %s", exc)
+
+    raw_history = (
+        latest_conv.history if latest_conv is not None else req.conversation.history
+    )
     history = []
     try:
-        history = json.loads(req.conversation.history or "[]")
+        history = json.loads(raw_history or "[]")
     except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to parse conversation history: %s", exc)
     history.append({"role": "user", "content": "Output your last task result below."})

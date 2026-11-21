@@ -365,12 +365,8 @@ async def run_agent(
                 break
 
         except Exception as e:
-            if "stop_watcher" in locals() and not stop_watcher.done():
+            if not stop_watcher.done():
                 stop_watcher.cancel()
-                try:
-                    await stop_watcher
-                except asyncio.CancelledError:
-                    pass
             logger.error(traceback.format_exc())
 
             custom_error_message = extract_persona_custom_error_message_from_event(
@@ -401,6 +397,9 @@ async def run_agent(
             else:
                 astr_event.set_result(MessageEventResult().message(err_msg))
             return
+        finally:
+            if not stop_watcher.done():
+                stop_watcher.cancel()
 
 
 async def _watch_agent_stop_signal(agent_runner: AgentRunner, astr_event) -> None:

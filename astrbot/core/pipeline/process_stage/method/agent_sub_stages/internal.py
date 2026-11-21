@@ -190,6 +190,7 @@ class InternalAgentSubStage(Stage):
         follow_up_consumed_marked = False
         follow_up_activated = False
         typing_requested = False
+        agent_runner: AgentRunner | None = None
         try:
             streaming_response = self.streaming_response
             if (enable_streaming := event.get_extra("enable_streaming")) is not None:
@@ -269,7 +270,6 @@ class InternalAgentSubStage(Stage):
                         event.unified_msg_origin,
                     )
                     return
-                agent_runner: AgentRunner | None = None
                 runner_registered = False
                 reset_coro = None
                 try:
