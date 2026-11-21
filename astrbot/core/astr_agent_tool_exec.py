@@ -514,9 +514,11 @@ class FunctionToolExecutor(BaseFunctionToolExecutor[AstrAgentContext]):
             ):
                 # collect results, currently we just collect the text results
                 if isinstance(r, mcp.types.CallToolResult):
-                    result_text = ""
                     for content in r.content:
-                        if isinstance(content, mcp.types.TextContent):
+                        if (
+                            isinstance(content, mcp.types.TextContent)
+                            and content.text is not None
+                        ):
                             result_text += content.text + "\n"
         except Exception as e:
             result_text = (
