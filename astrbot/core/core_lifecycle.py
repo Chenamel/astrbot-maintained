@@ -83,7 +83,10 @@ class AstrBotCoreLifecycle:
             os.environ["no_proxy"] = ",".join(no_proxy_list)
         else:
             # Clear system proxy variables to avoid interfering with localhost requests.
-            has_system_proxy = "https_proxy" in os.environ or "http_proxy" in os.environ
+            has_system_proxy = any(
+                k in os.environ
+                for k in ("https_proxy", "http_proxy", "HTTPS_PROXY", "HTTP_PROXY")
+            )
             if has_system_proxy:
                 logger.warning(
                     "System http_proxy/https_proxy environment variables were detected, "
@@ -92,14 +95,18 @@ class AstrBotCoreLifecycle:
                     "requests bypass the proxy. Configure http_proxy in AstrBot if a "
                     "proxy is required."
                 )
-            if "https_proxy" in os.environ:
-                del os.environ["https_proxy"]
-            if "http_proxy" in os.environ:
-                del os.environ["http_proxy"]
-            if "no_proxy" in os.environ:
-                del os.environ["no_proxy"]
+            for key in (
+                "https_proxy",
+                "http_proxy",
+                "no_proxy",
+                "HTTPS_PROXY",
+                "HTTP_PROXY",
+                "NO_PROXY",
+            ):
+                os.environ.pop(key, None)
             # Always bypass proxies for loopback addresses used by local APIs.
             os.environ["no_proxy"] = "localhost,127.0.0.1,::1"
+            os.environ["NO_PROXY"] = "localhost,127.0.0.1,::1"
             logger.debug("HTTP proxy cleared, no_proxy set to localhost")
 
     async def _init_or_reload_subagent_orchestrator(self) -> None:
