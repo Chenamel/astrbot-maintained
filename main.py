@@ -68,7 +68,7 @@ logo_tmpl = r"""
 def check_env() -> None:
     if not (sys.version_info.major == 3 and sys.version_info.minor >= 10):
         logger.error("Please run this project with Python 3.10 or later.")
-        exit()
+        sys.exit(1)
 
     astrbot_root = get_astrbot_root()
     if astrbot_root not in sys.path:
