@@ -154,7 +154,7 @@ class AstrBotConfigManager:
         if not umo:
             return self.confs["default"]
         if isinstance(umo, MessageSession):
-            umo = f"{umo.platform_id}:{umo.message_type}:{umo.session_id}"
+            umo = str(umo)
 
         uuid_ = self._load_conf_mapping(umo)["id"]
 
@@ -172,7 +172,7 @@ class AstrBotConfigManager:
     def get_conf_info(self, umo: str | MessageSession) -> ConfInfo:
         """获取指定 umo 的配置文件元数据"""
         if isinstance(umo, MessageSession):
-            umo = f"{umo.platform_id}:{umo.message_type}:{umo.session_id}"
+            umo = str(umo)
 
         return self._load_conf_mapping(umo)
 
