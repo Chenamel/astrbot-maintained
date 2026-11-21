@@ -865,7 +865,7 @@ async def call_local_llm_tool(
         trace_ = traceback.format_exc()
         raise Exception(f"Tool execution error: {e}. Traceback: {trace_}") from e
 
-    if not ready_to_call:
+    if ready_to_call is None:
         return
 
     if inspect.isasyncgen(ready_to_call):
@@ -890,11 +890,17 @@ async def call_local_llm_tool(
         except Exception as e:
             logger.error(f"Previous Error: {trace_}")
             raise e
-    elif inspect.iscoroutine(ready_to_call):
-        # 如果只是一个协程, 直接执行
+    elif inspect.isawaitable(ready_to_call):
+        # 如果只是一个协程或可等待对象, 直接执行
         ret = await ready_to_call
         if isinstance(ret, MessageEventResult | CommandResult):
             event.set_result(ret)
             yield
         else:
             yield ret
+    else:
+        if isinstance(ready_to_call, MessageEventResult | CommandResult):
+            event.set_result(ready_to_call)
+            yield
+        else:
+            yield ready_to_call
