@@ -8,11 +8,11 @@
 1. 薄转发与显式导出：每个扩展子模块均声明显式 `__all__`，与上游 `astrbot/api/{event,star,provider,util}` 风格保持一致。
 2. 安全降级：当底层 core 未安装对应扩展实现时，api 层仍可正常导入和调用，并返回安全默认值；底层实现就位后自动生效，无需修改调用方代码。
 3. 零新增外部依赖：仅使用 Python 标准库与既有 core 模块。
-4. 无副作用转发：除 `turns.reset` 与 `turns.reset_all` 及 `event.extras.set_visual_unavailable` 外，api 层函数均为只读查询或无状态转发，不在导入时注册全局钩子或改写全局状态。
+4. 显式副作用：查询接口保持只读；`turns.reset`、`turns.reset_all`、`turns.mark_sent`、`proactive.record_*`、`event.extras.set_*` 会更新对应状态，`runtime.try_react` 会发起原生消息回应。任何接口均不在导入时注册全局钩子或改写全局状态。
 
 ## 2. 降级契约与桥接机制
 
-所有扩展模块统一通过内部桥接模块 `astrbot/api/_bridge.py`（内部实现，外部插件禁止导入）解析底层实现：
+core 符号转发通过内部桥接模块 `astrbot/api/_bridge.py`（内部实现，外部插件禁止导入）解析底层实现。事件附加字段读写和 `runtime.try_react` 直接调用事件的可选能力，不依赖全局桥接状态；缺失时仍按各自契约降级：
 
 ```python
 def resolve(module: str, name: str, default: Any = None) -> Any: ...
@@ -75,6 +75,9 @@ def capabilities() -> dict[str, bool]: ...
 | `HOOK_TIMING_LEGACY` | `str` 常量 | `"legacy"` |
 | `hook_timing_mode(event=None) -> str` | 函数 | 返回当前生效模式；未配置、非法值或底层缺失时回落 `"legacy"` |
 | `format_local_time(value, with_seconds=True, with_date=True) -> str` | 函数 | 底层缺失或无法解析时原样返回 `str(value)` |
+| `await try_react(event, emoji: str) -> bool` | 协程 | 仅 aiocqhttp 群聊；缺少原生 `event.try_react`、非法ID、异常或3秒超时返回 False，取消不吞；不调用旧 `react()` 或发送普通消息 |
+
+`AstrMessageEvent.try_react(emoji: str) -> bool` 是附加原生回应能力，基类返回 False；aiocqhttp 在协议接受后返回 True（无数据的正常 None 也算接受），缺消息编号／协议异常返回 False。公开包装只接受其严格 True 返回，不推断 None 成功。原 `react(emoji) -> None` 签名与容错保持不变。此调用有外部消息回应副作用，但不在导入时执行。
 
 `format_local_time()` 时钟规则：
 - 数据库 `TimestampMixin` 存储的时间戳均为 naive UTC（`datetime.now(timezone.utc)` 且 `timezone=False`），而日志、用户界面与系统提示词均使用本地时间。
@@ -197,7 +200,7 @@ core 内部不硬编码任何插件目录名，而是通过遍历已激活插件
 
 ### 3.6 `astrbot/api/event/extras.py` — 事件附加字段契约
 
-集中定义跨插件与 core 共享的 9 个事件附加字段键名常量、10 个带类型校验的读取函数与 1 个写入函数，消除对 `event.get_extra("_enhance_*")` 的裸读与类型异常：
+集中定义跨插件与 core 共享的 10 个事件附加字段键名常量、11 个带类型校验的读取函数与 2 个写入函数，消除共享字段的裸读与类型异常：
 
 #### 键名常量
 
@@ -211,6 +214,7 @@ FOLLOWUP_DIRECT = "_enhance_followup_direct"
 FOLLOWUP_TASK = "_enhance_followup_task"
 PROACTIVE_LIGHTWEIGHT = "_enhance_proactive_lightweight"
 ACTIVE_REPLY_TRIGGERED = "_enhance_active_reply_triggered"
+TOOL_NOTICE_MANAGED = "_maintained_tool_notice_managed"
 ```
 
 #### 读写器签名与降级默认值
@@ -228,6 +232,8 @@ ACTIVE_REPLY_TRIGGERED = "_enhance_active_reply_triggered"
 | `proactive_lightweight(event)` | `bool` | `False` |
 | `active_reply_triggered(event)` | `bool` | `False` |
 | `set_visual_unavailable(event, flag: bool)` | `None` | 事件不支持 `set_extra` 时安全忽略 |
+| `tool_notice_managed(event)` | `bool` | False；严格读取本次调用是否由core表情通知策略管理 |
+| `set_tool_notice_managed(event, flag: bool)` | `None` | 写入 `TOOL_NOTICE_MANAGED = "_maintained_tool_notice_managed"`；缺 setter 或写入异常时安全忽略；core 每次调用覆盖，插件仅查询避免双贴 |
 
 ## 4. 兼容边界
 
@@ -249,7 +255,7 @@ ACTIVE_REPLY_TRIGGERED = "_enhance_active_reply_triggered"
 | `test_api_content.py` | `is_text_part` / `is_image_part` 对内容段对象与 OpenAI 字典的容错判定 |
 | `test_api_runtime.py` | 数据目录、本地时间换算、引用图提取及下载缺失时抛 `RuntimeError` |
 | `test_api_embedding.py` | `is_embedding_provider` 类型判定与降级容错 |
-| `test_event_extras.py` | `api.event.extras` 9 个常量与 11 个读写函数在正常值、异常类型与无 `extras` 替身下的表现 |
+| `test_event_extras.py` | `api.event.extras` 10 个常量与 13 个读写函数在正常值、异常类型与无 `extras` 替身下的表现 |
 | `test_api_frozen.py` | 上游既有 `astrbot/api/**` 文件相对当前 `baseline/*` 锚点零改动 |
 | `test_manifest_guard.py` | 仓库工作树与 `maintained/installed_manifest.json` 哈希一致 |
 

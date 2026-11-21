@@ -101,6 +101,25 @@ class InternalAgentSubStage(Stage):
         if isinstance(self.max_step, bool):  # workaround: #2622
             self.max_step = 128
         self.show_tool_use: bool = settings.get("show_tool_use_status", True)
+        self.tool_notice_mode = settings.get("tool_call_notice_mode", "text")
+        if self.tool_notice_mode not in ("text", "reaction"):
+            self.tool_notice_mode = "text"
+        raw_ids = settings.get("tool_call_react_ids", "182,187")
+        self.tool_react_ids = (
+            [
+                part.strip()
+                for part in raw_ids.split(",")
+                if part.strip().isascii() and part.strip().isdigit()
+            ]
+            if isinstance(raw_ids, str)
+            else []
+        )
+        raw_tools = settings.get("tool_call_react_only_tools", "")
+        self.tool_react_only_tools = (
+            {part.strip() for part in raw_tools.split(",") if part.strip()}
+            if isinstance(raw_tools, str)
+            else set()
+        )
         self.show_tool_call_result: bool = settings.get("show_tool_call_result", False)
         self.buffer_intermediate_messages: bool = settings.get(
             "buffer_intermediate_messages",
@@ -373,6 +392,9 @@ class InternalAgentSubStage(Stage):
                                     self.show_tool_call_result,
                                     show_reasoning=show_reasoning,
                                     buffer_intermediate_messages=self.buffer_intermediate_messages,
+                                    tool_notice_mode=self.tool_notice_mode,
+                                    tool_react_ids=self.tool_react_ids,
+                                    tool_react_only_tools=self.tool_react_only_tools,
                                 ),
                             ),
                         )
@@ -404,6 +426,9 @@ class InternalAgentSubStage(Stage):
                                     self.show_tool_call_result,
                                     show_reasoning=show_reasoning,
                                     buffer_intermediate_messages=self.buffer_intermediate_messages,
+                                    tool_notice_mode=self.tool_notice_mode,
+                                    tool_react_ids=self.tool_react_ids,
+                                    tool_react_only_tools=self.tool_react_only_tools,
                                 ),
                             ),
                         )
@@ -435,6 +460,9 @@ class InternalAgentSubStage(Stage):
                             stream_to_general,
                             show_reasoning=show_reasoning,
                             buffer_intermediate_messages=self.buffer_intermediate_messages,
+                            tool_notice_mode=self.tool_notice_mode,
+                            tool_react_ids=self.tool_react_ids,
+                            tool_react_only_tools=self.tool_react_only_tools,
                         ):
                             yield
 

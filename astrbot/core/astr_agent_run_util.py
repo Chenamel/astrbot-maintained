@@ -4,6 +4,8 @@ import time
 import traceback
 from collections.abc import AsyncGenerator
 
+from astrbot.api.event.extras import set_tool_notice_managed
+from astrbot.api.runtime import try_react
 from astrbot.core import logger
 from astrbot.core.agent.message import Message
 from astrbot.core.agent.runners.tool_loop_agent_runner import ToolLoopAgentRunner
@@ -121,6 +123,9 @@ async def run_agent(
     stream_to_general: bool = False,
     show_reasoning: bool = False,
     buffer_intermediate_messages: bool = False,
+    tool_notice_mode: str = "text",
+    tool_react_ids: list[str] | None = None,
+    tool_react_only_tools: set[str] | None = None,
 ) -> AsyncGenerator[MessageChain | None, None]:
     step_idx = 0
     agent_runner._step_budget_max = max_step
@@ -208,24 +213,41 @@ async def run_agent(
                     if astr_event.get_platform_id() == "webchat":
                         await astr_event.send(msg_chain)
                     elif show_tool_use and show_tool_call_result:
+                        result_data = _extract_chain_json_data(msg_chain)
+                        call_id = str(result_data.get("id")) if result_data else ""
+                        name = tool_name_by_call_id.get(call_id, "unknown")
                         status_msg = _build_tool_result_status_message(
                             msg_chain, tool_name_by_call_id
                         )
+                        if (
+                            tool_notice_mode == "reaction"
+                            and (
+                                not tool_react_only_tools
+                                or name in tool_react_only_tools
+                            )
+                            and await _react_tool_signal(
+                                astr_event, tool_react_ids or []
+                            )
+                        ):
+                            continue
+                        if tool_notice_mode == "reaction" and (
+                            _should_stop_agent(astr_event) or not is_current(astr_event)
+                        ):
+                            continue
+                        if agent_runner.streaming:
+                            yield MessageChain(chain=[], type="break")
+                        if tool_notice_mode == "reaction" and (
+                            _should_stop_agent(astr_event) or not is_current(astr_event)
+                        ):
+                            continue
                         await astr_event.send(
                             MessageChain(type="tool_call").message(status_msg)
                         )
                     # 对于其他情况，暂时先不处理
                     continue
                 elif resp.type == "tool_call":
-                    if agent_runner.streaming and show_tool_use:
-                        # 向下游平台发送 "break" 分段信号（空 MessageChain，不携带数据）。
-                        # 平台适配器收到后会关闭当前流式消息，并在后续文本到来时创建新消息。
-                        # 仅在 show_tool_use 为 True 时才发送：此时紧接着会通过
-                        # astr_event.send() 独立发送工具状态消息（如"🔨 调用工具: xxx"），
-                        # 需要分段才能保证消息顺序正确。
-                        # 若 show_tool_use 为 False，不会有独立消息插入，无需分段。
-                        yield MessageChain(chain=[], type="break")
-
+                    # Ownership is per call, before the completion hook can run.
+                    set_tool_notice_managed(astr_event, tool_notice_mode == "reaction")
                     tool_info = _extract_chain_json_data(resp.data["chain"])
                     astr_event.trace.record(
                         "agent_tool_call",
@@ -238,6 +260,30 @@ async def run_agent(
                     elif show_tool_use:
                         if show_tool_call_result and isinstance(tool_info, dict):
                             # Delay tool status notification until tool_call_result.
+                            continue
+                        name = str(tool_info.get("name", "")) if tool_info else ""
+                        if (
+                            tool_notice_mode == "reaction"
+                            and (
+                                not tool_react_only_tools
+                                or name in tool_react_only_tools
+                            )
+                            and await _react_tool_signal(
+                                astr_event, tool_react_ids or []
+                            )
+                        ):
+                            continue
+                        # Recheck after protocol I/O, before any text fallback.
+                        if tool_notice_mode == "reaction" and (
+                            _should_stop_agent(astr_event) or not is_current(astr_event)
+                        ):
+                            continue
+                        # Only a real standalone text insertion needs a break.
+                        if agent_runner.streaming:
+                            yield MessageChain(chain=[], type="break")
+                        if tool_notice_mode == "reaction" and (
+                            _should_stop_agent(astr_event) or not is_current(astr_event)
+                        ):
                             continue
                         chain = MessageChain(type="tool_call").message(
                             _build_tool_call_status_message(tool_info)
@@ -373,6 +419,9 @@ async def run_live_agent(
     show_tool_call_result: bool = False,
     show_reasoning: bool = False,
     buffer_intermediate_messages: bool = False,
+    tool_notice_mode: str = "text",
+    tool_react_ids: list[str] | None = None,
+    tool_react_only_tools: set[str] | None = None,
 ) -> AsyncGenerator[MessageChain | None, None]:
     """Live Mode 的 Agent 运行器，支持流式 TTS
 
@@ -397,6 +446,9 @@ async def run_live_agent(
             stream_to_general=False,
             show_reasoning=show_reasoning,
             buffer_intermediate_messages=buffer_intermediate_messages,
+            tool_notice_mode=tool_notice_mode,
+            tool_react_ids=tool_react_ids,
+            tool_react_only_tools=tool_react_only_tools,
         ):
             yield chain
         return
@@ -430,6 +482,9 @@ async def run_live_agent(
             show_tool_call_result,
             show_reasoning,
             buffer_intermediate_messages,
+            tool_notice_mode,
+            tool_react_ids,
+            tool_react_only_tools,
         )
     )
 
@@ -522,6 +577,9 @@ async def _run_agent_feeder(
     show_tool_call_result: bool,
     show_reasoning: bool,
     buffer_intermediate_messages: bool,
+    tool_notice_mode: str = "text",
+    tool_react_ids: list[str] | None = None,
+    tool_react_only_tools: set[str] | None = None,
 ) -> None:
     """运行 Agent 并将文本输出分句放入队列"""
     buffer = ""
@@ -534,6 +592,9 @@ async def _run_agent_feeder(
             stream_to_general=False,
             show_reasoning=show_reasoning,
             buffer_intermediate_messages=buffer_intermediate_messages,
+            tool_notice_mode=tool_notice_mode,
+            tool_react_ids=tool_react_ids,
+            tool_react_only_tools=tool_react_only_tools,
         ):
             if chain is None:
                 continue
@@ -633,26 +694,14 @@ async def _simulated_stream_tts(
 DEFAULT_MAX_STEPS = 30
 
 
-async def _react_tool_signal(
-    event,
-    ids: list[str],
-) -> None:
-    """React to the triggering message as the tool-call signal.
-
-    Tries each id in order and stops at the first one the protocol accepts, so
-    an id the platform does not know about degrades instead of breaking.
-    """
-    if getattr(event, "get_message_type", None) is not None:
-        from astrbot.core.platform.message_type import MessageType
-
-        if event.get_message_type() != MessageType.GROUP_MESSAGE:
-            return  # QQ refuses reactions on private messages
+async def _react_tool_signal(event, ids: list[str]) -> bool:
+    """Try ordered native IDs; False means the caller must send normal text."""
     for emoji_id in ids:
-        try:
-            await event.react(emoji_id)
-            return
-        except Exception as exc:  # noqa: BLE001 - try the next id
-            logger.debug(f"[tool-react] 表情 {emoji_id} 失败: {exc}")
+        if _should_stop_agent(event) or not is_current(event):
+            return False
+        if await try_react(event, emoji_id):
+            return True
+    return False
 
 
 async def _send_current(event, chain) -> None:

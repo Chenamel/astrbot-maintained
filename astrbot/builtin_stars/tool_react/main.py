@@ -1,35 +1,19 @@
-"""Built-in: signal that a tool ran, using a reaction instead of a text line.
+"""Legacy completion reactions, separate from normal model replies.
 
-AstrBot can print "🔨 调用工具: web_search" for every call. That proves the tool
-really ran, but a chatty agent turns it into wallpaper. This hook keeps the
-signal and drops the noise: it reacts to the triggering message instead.
-
-
-
-Some tools do something visible on their own -- playing a song, sending lyrics --
-where a paragraph of "I have played it for you" adds nothing. This hook reacts
-to the triggering message instead, like a group member would.
-
-This is an *additional* way of acknowledging a finished action, not a
-replacement for the reply: the model still says whatever it would have said.
-The tool result is never rewritten, because suppressing the answer would
-interfere with normal behaviour.
-
-The emoji list is a fallback chain: try the first, and if the protocol layer
-rejects it, try the next. When every id fails, nothing happens.
-
-Scope is deliberately narrow:
-
-* QQ only (``aiocqhttp``) -- other platforms have no such reaction concept.
-* Only tools listed in ``REACTABLE_TOOLS``; anything else is untouched.
-* Any failure is swallowed and logged at debug level, never surfaced.
+The framework's AI configuration owns replacement of tool-status text. When
+reaction mode owns the current call this plugin skips it, including text
+fallback, so an enabled legacy plugin cannot produce a second reaction.
+Outside that mode the plugin retains its independent enabled/ID/tool filters.
+A completion signal does not guarantee business success; results stay intact.
 """
 
 from __future__ import annotations
 
 from astrbot.api import logger
 from astrbot.api.event import AstrMessageEvent, filter
+from astrbot.api.event.extras import tool_notice_managed
 from astrbot.api.platform import MessageType
+from astrbot.api.runtime import try_react
 from astrbot.api.star import Context, Star
 
 #: Tools that are never worth a signal (internal bookkeeping).
@@ -49,7 +33,7 @@ def _parse_names(raw: str) -> set[str]:
 
 
 class ToolReact(Star):
-    """React to the user's message when certain tools finish successfully."""
+    """React when configured tools complete; not a business-success receipt."""
 
     def __init__(self, context: Context, config: dict | None = None) -> None:
         super().__init__(context)
@@ -60,7 +44,7 @@ class ToolReact(Star):
         self, event: AstrMessageEvent, tool, tool_args, tool_result
     ):
         """工具执行完就贴表情：按配置顺序尝试，第一个成功即停。"""
-        if not self.config.get("enabled", False):
+        if not self.config.get("enabled", False) or tool_notice_managed(event):
             return
         if event.get_platform_name() != "aiocqhttp":
             return
@@ -82,10 +66,15 @@ class ToolReact(Star):
             return
 
         for emoji_id in ids:
-            try:
-                await event.react(emoji_id)
-            except Exception as exc:  # noqa: BLE001 - try the next id
-                logger.debug(f"[tool-react] 表情 {emoji_id} 失败: {exc}")
-                continue
+            if callable(getattr(event, "try_react", None)):
+                if not await try_react(event, emoji_id):
+                    continue
+            else:
+                # Legacy adapters expose only react(); preserve their contract.
+                try:
+                    await event.react(emoji_id)
+                except Exception as exc:
+                    logger.debug(f"[tool-react] 表情 {emoji_id} 失败: {exc}")
+                    continue
             logger.debug(f"[tool-react] {name} 完成，已贴表情 {emoji_id}")
             return

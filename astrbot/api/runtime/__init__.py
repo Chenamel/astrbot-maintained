@@ -7,6 +7,7 @@ Public surface (see ``docs/maintained/api-contract.md``):
 - :func:`download_image_by_url`
 - :func:`extract_quoted_message_images`
 - :func:`format_local_time`
+- :func:`try_react` (native reaction only; unsupported events return False)
 - :data:`HOOK_TIMING_ENHANCED` / :data:`HOOK_TIMING_LEGACY` / :func:`hook_timing_mode`
 
 Degradation is explicit rather than silent:
@@ -21,6 +22,7 @@ Degradation is explicit rather than silent:
 
 from __future__ import annotations
 
+import asyncio
 import pathlib
 from typing import Any
 
@@ -35,6 +37,7 @@ __all__ = [
     "format_local_time",
     "get_astrbot_data_path",
     "hook_timing_mode",
+    "try_react",
 ]
 
 _PATH_MODULE = "astrbot.core.utils.astrbot_path"
@@ -171,6 +174,38 @@ def hook_timing_mode(event: Any = None) -> str:
     if mode in (HOOK_TIMING_ENHANCED, HOOK_TIMING_LEGACY):
         return str(mode)
     return str(HOOK_TIMING_LEGACY)
+
+
+async def try_react(event: Any, emoji: str) -> bool:
+    """Try a QQ group native reaction without sending a substitute message.
+
+    Args:
+        event: Message event exposing the optional native ``try_react`` method.
+        emoji: ASCII numeric QQ emoji ID.
+
+    Returns:
+        True only when the native method confirms acceptance. Unsupported
+        events, invalid IDs, errors and a three-second timeout return False.
+        Cancellation propagates. Legacy ``react()`` is never used because its
+        None return cannot distinguish rejection from success.
+    """
+    if not isinstance(emoji, str) or not emoji.isascii() or not emoji.isdigit():
+        return False
+    try:
+        from astrbot.api.platform import MessageType
+
+        if (
+            event.get_platform_name() != "aiocqhttp"
+            or event.get_message_type() != MessageType.GROUP_MESSAGE
+        ):
+            return False
+        native = getattr(event, "try_react", None)
+        if not callable(native):
+            return False
+        async with asyncio.timeout(3):
+            return await native(emoji) is True
+    except Exception:
+        return False
 
 
 async def extract_quoted_message_images(event: Any, component: Any) -> list[Any]:

@@ -41,14 +41,20 @@ const total = ref(0);
 const page = ref(1);
 const pageSize = ref(50);
 const jumpPage = ref<number | null>(null);
-const summary = ref<CallSummary>({
-  total_calls: 0,
-  token_input_other: 0,
-  token_input_cached: 0,
-  token_output: 0,
-  total_tokens: 0,
-  success_rate: 0,
-});
+function createEmptySummary(): CallSummary {
+  return {
+    total_calls: 0,
+    token_input_other: 0,
+    token_input_cached: 0,
+    token_output: 0,
+    total_tokens: 0,
+    success_rate: 0,
+  };
+}
+
+const summary = ref<CallSummary>(createEmptySummary());
+// All query entry points share one owner for results, errors and loading state.
+let loadRequestId = 0;
 
 const agentTypeOptions = [
   { value: "", label: "all" },
@@ -63,7 +69,7 @@ const quickRange = ref("7d");
 const startDate = ref("");
 const endDate = ref("");
 const modelFilter = ref("");
-const sessionFilter = ref("");
+const sessionFilter = ref<string | null>("");
 const agentFilter = ref("");
 const callerFilter = ref("");
 const callerItems = ref<string[]>([]);
@@ -77,9 +83,7 @@ function openDetail(item: CallItem) {
   detailOpen.value = true;
 }
 const modelItems = ref<string[]>([]);
-const sessionItems = ref<string[]>([]);
-// display name -> raw umo, so a picked alias still filters by umo.
-const sessionLookup = ref<Record<string, string>>({});
+const sessionItems = ref<{ title: string; value: string }[]>([]);
 
 function isoDate(d: Date): string {
   const y = d.getFullYear();
@@ -90,32 +94,33 @@ function isoDate(d: Date): string {
 
 function applyQuickRange(range: string) {
   const now = new Date();
-  const today = isoDate(now);
-  if (range === "today") {
-    startDate.value = `${today}T00:00`;
-    endDate.value = `${today}T23:59`;
-  } else if (range === "yesterday") {
-    const y = isoDate(new Date(now.getTime() - 86400000));
-    startDate.value = `${y}T00:00`;
-    endDate.value = `${y}T23:59`;
-  } else if (range === "3d" || range === "7d" || range === "30d") {
-    const days = range === "3d" ? 3 : range === "7d" ? 7 : 30;
-    const from = isoDate(new Date(now.getTime() - (days - 1) * 86400000));
-    startDate.value = `${from}T00:00`;
-    endDate.value = `${today}T23:59`;
-  } else if (range === "month") {
-    const first = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-    startDate.value = `${first}T00:00`;
-    endDate.value = `${today}T23:59`;
-  } else {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  if (range === "all") {
     startDate.value = "";
     endDate.value = "";
+    return;
   }
+  const from = new Date(today);
+  const end = new Date(tomorrow);
+  if (range === "yesterday") {
+    from.setDate(from.getDate() - 1);
+    end.setDate(end.getDate() - 1);
+  } else if (range === "3d" || range === "7d" || range === "30d") {
+    const days = range === "3d" ? 3 : range === "7d" ? 7 : 30;
+    from.setDate(from.getDate() - (days - 1));
+  } else if (range === "month") {
+    from.setDate(1);
+  }
+  // The service uses an exclusive upper bound: include the entire last day.
+  startDate.value = `${isoDate(from)}T00:00`;
+  endDate.value = `${isoDate(end)}T00:00`;
 }
 
 watch(quickRange, applyQuickRange);
 
 async function load() {
+  const requestId = ++loadRequestId;
   loading.value = true;
   loadError.value = "";
   try {
@@ -123,19 +128,19 @@ async function load() {
       page: page.value,
       page_size: pageSize.value,
     };
-    // datetime-local already carries the hour, so the range is hourly-grained.
+    // datetime-local is browser-local; send explicit instants across server zones.
     if (startDate.value) {
-      params.start = startDate.value;
+      params.start = new Date(startDate.value).toISOString();
     }
     if (endDate.value) {
-      params.end = endDate.value;
+      params.end = new Date(endDate.value).toISOString();
     }
     if (modelFilter.value.trim()) {
       params.provider_model = modelFilter.value.trim();
     }
     const session = typeof sessionFilter.value === "string" ? sessionFilter.value.trim() : "";
     if (session) {
-      params.umo = sessionLookup.value[session] || session;
+      params.umo = session;
     }
     if (agentFilter.value) {
       params.agent_type = agentFilter.value;
@@ -147,33 +152,40 @@ async function load() {
       params.status = statusFilter.value;
     }
     const resp = await statsApi.providerCalls(params);
+    if (requestId !== loadRequestId) return;
     const payload = resp.data?.data ?? {};
     items.value = payload.items ?? [];
     total.value = payload.total ?? 0;
-    summary.value = payload.summary ?? summary.value;
+    summary.value = payload.summary ?? createEmptySummary();
     const known = new Set(modelItems.value);
-    const knownSessions = new Set(sessionItems.value);
+    const knownSessions = new Map(sessionItems.value.map((item) => [item.value, item]));
     const knownCallers = new Set(callerItems.value);
     for (const item of items.value) {
       if (item.provider_model) known.add(item.provider_model);
       if (item.caller) knownCallers.add(item.caller);
       if (item.umo) {
         const label = item.umo_display || item.umo;
-        knownSessions.add(label);
-        sessionLookup.value[label] = item.umo;
+        knownSessions.set(item.umo, {
+          title: label === item.umo ? item.umo : `${label} (${item.umo})`,
+          value: item.umo,
+        });
       }
     }
     modelItems.value = [...known].sort();
     callerItems.value = [...knownCallers].sort();
-    sessionItems.value = [...knownSessions].sort();
+    sessionItems.value = [...knownSessions.values()].sort((a, b) =>
+      a.title.localeCompare(b.title) || a.value.localeCompare(b.value),
+    );
   } catch (err) {
+    if (requestId !== loadRequestId) return;
     // Silently falling back to the empty state hides a broken endpoint behind
     // "no records", which reads like missing data instead of a failed request.
     items.value = [];
     total.value = 0;
+    summary.value = createEmptySummary();
     loadError.value = err instanceof Error ? err.message : String(err);
   } finally {
-    loading.value = false;
+    if (requestId === loadRequestId) loading.value = false;
   }
 }
 
@@ -271,6 +283,10 @@ onMounted(() => {
           <v-combobox
             v-model="sessionFilter"
             :items="sessionItems"
+            item-title="title"
+            item-value="value"
+            :return-object="false"
+            chips
             :label="tm('filters.session')"
             density="compact"
             hide-details

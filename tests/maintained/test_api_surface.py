@@ -71,6 +71,7 @@ EXPECTED_ALL = {
         "format_local_time",
         "get_astrbot_data_path",
         "hook_timing_mode",
+        "try_react",
     },
     "embedding": {
         "EmbeddingProvider",

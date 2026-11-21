@@ -195,3 +195,25 @@ def test_set_visual_unavailable_tolerates_a_read_only_event():
     """A marker that cannot be written must not abort the image stage."""
     extras.set_visual_unavailable(_empty(), True)
     extras.set_visual_unavailable(None, True)
+
+
+def test_tool_notice_ownership_is_strict_and_can_be_overwritten():
+    event = _event()
+    assert extras.TOOL_NOTICE_MANAGED == "_maintained_tool_notice_managed"
+    assert extras.tool_notice_managed(event) is False
+    extras.set_tool_notice_managed(event, True)
+    assert extras.tool_notice_managed(event) is True
+    extras.set_tool_notice_managed(event, False)
+    assert extras.tool_notice_managed(event) is False
+    for value in (1, "true", None):
+        event.store[extras.TOOL_NOTICE_MANAGED] = value
+        assert extras.tool_notice_managed(event) is False
+
+
+def test_tool_notice_marker_tolerates_missing_and_broken_extras():
+    def broken(*args):
+        raise RuntimeError("read-only extras")
+
+    for event in (None, _empty(), SimpleNamespace(get_extra=broken, set_extra=broken)):
+        assert extras.tool_notice_managed(event) is False
+        extras.set_tool_notice_managed(event, True)

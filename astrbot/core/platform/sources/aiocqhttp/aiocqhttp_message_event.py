@@ -60,6 +60,47 @@ class AiocqhttpMessageEvent(AstrMessageEvent):
         except Exception as exc:  # noqa: BLE001 - a reaction must never break a reply
             logger.debug(f"[aiocqhttp] react 失败: {exc}")
 
+    async def try_react(self, emoji: str) -> bool:
+        """Try a native group reaction; missing IDs or API rejection return False.
+
+        Args:
+            emoji: ASCII numeric QQ emoji ID.
+
+        Returns:
+            True when the OneBot client accepts the request (including a None
+            data payload), not a guarantee of eventual visual delivery.
+        """
+        from astrbot.api.platform import MessageType
+
+        if self.get_message_type() != MessageType.GROUP_MESSAGE:
+            return False
+        if not isinstance(emoji, str) or not emoji.isascii() or not emoji.isdigit():
+            return False
+        message_id = getattr(self.message_obj, "message_id", None)
+        if not message_id:
+            return False
+        try:
+            result = await self.bot.api.call_action(
+                "set_msg_emoji_like",
+                message_id=message_id,
+                emoji_id=emoji,
+                emoji_type="1",
+                set=True,
+            )
+            # aiocqhttp normally unwraps data and raises for rejection. Some
+            # compatible clients instead return an envelope or explicit False.
+            if result is False:
+                return False
+            if isinstance(result, dict) and (
+                result.get("status") in ("failed", "async")
+                or ("retcode" in result and result["retcode"] not in (0, "0"))
+            ):
+                return False
+            return True
+        except Exception as exc:
+            logger.debug(f"[aiocqhttp] native reaction rejected: {exc}")
+            return False
+
     @staticmethod
     async def _from_segment_to_dict(segment: BaseMessageComponent) -> dict:
         """修复部分字段"""

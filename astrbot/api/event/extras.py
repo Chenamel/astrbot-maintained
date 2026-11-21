@@ -31,6 +31,7 @@ __all__ = [
     "OWNED_IMAGE_URLS",
     "OWNED_QUOTE_IMAGE_URLS",
     "PROACTIVE_LIGHTWEIGHT",
+    "TOOL_NOTICE_MANAGED",
     "VISUAL_REQUESTED",
     "VISUAL_UNAVAILABLE",
     "active_reply_token",
@@ -41,7 +42,9 @@ __all__ = [
     "owned_image_urls",
     "owned_quote_image_urls",
     "proactive_lightweight",
+    "set_tool_notice_managed",
     "set_visual_unavailable",
+    "tool_notice_managed",
     "visual_requested",
     "visual_unavailable",
 ]
@@ -64,6 +67,29 @@ FOLLOWUP_DIRECT = "_enhance_followup_direct"
 FOLLOWUP_TASK = "_enhance_followup_task"
 #: The turn was started by a lightweight proactive decision.
 PROACTIVE_LIGHTWEIGHT = "_enhance_proactive_lightweight"
+#: Core owns reaction-mode notification for the current tool call.
+TOOL_NOTICE_MANAGED = "_maintained_tool_notice_managed"
+
+
+def tool_notice_managed(event: Any) -> bool:
+    """Return whether core owns this call's notification; missing means False."""
+    return _read(event, TOOL_NOTICE_MANAGED) is True
+
+
+def set_tool_notice_managed(event: Any, flag: bool) -> None:
+    """Set per-call notification ownership; events without a setter are ignored.
+
+    Args:
+        event: Message event shared with tool-completion plugins.
+        flag: True when core reaction mode owns the call, including fallback.
+    """
+    setter = getattr(event, "set_extra", None)
+    if not callable(setter):
+        return
+    try:
+        setter(TOOL_NOTICE_MANAGED, flag is True)
+    except Exception:  # noqa: BLE001 - notification metadata must not abort a reply
+        return
 
 
 def _read(event: Any, key: str) -> Any:
@@ -135,8 +161,8 @@ def set_visual_unavailable(event: Any, flag: bool) -> None:
         flag: The value to store.
 
     Notes:
-        The only extra the core writes in this group: the decision is made while
-        resolving images, and a later stage reads it back.
+        Records the image-resolution decision for later pipeline stages.
+        Tool-notice ownership has its own separate setter above.
     """
     setter = getattr(event, "set_extra", None)
     if not callable(setter):

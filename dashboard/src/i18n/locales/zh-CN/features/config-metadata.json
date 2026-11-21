@@ -521,9 +521,22 @@
           "description": "输出工具调用信息",
           "hint": "有工具调用时，同时发送带有工具调用名字的消息。"
         },
+        "tool_call_notice_mode": {
+          "description": "工具调用提示方式",
+          "labels": ["文字提示", "QQ群表情回应"],
+          "hint": "群聊可用表情代替工具状态文字；私聊仍使用正常工具文字提示（QQ 私聊不支持表情回应）。不支持的平台或贴表情失败时自动回退文字。"
+        },
+        "tool_call_react_ids": {
+          "description": "工具提示表情 ID",
+          "hint": "QQ 表情数字 ID，英文逗号分隔，按顺序尝试，例如 182,187；全部失败时显示文字。"
+        },
+        "tool_call_react_only_tools": {
+          "description": "仅这些工具使用表情",
+          "hint": "留空表示全部工具；否则填写完整工具名，英文逗号分隔，其他工具保留文字提示。"
+        },
         "show_tool_call_result": {
           "description": "输出工具调用结果",
-          "hint": "仅在启用“输出工具调用信息”时生效，且最多展示 70 个字符。"
+          "hint": "仅在启用“输出工具调用信息”时生效，文字提示最多展示 70 个字符；表情模式在结果返回后通知，回应成功时不显示该摘要。"
         },
         "buffer_intermediate_messages": {
           "description": "合并 Agent 中间消息",

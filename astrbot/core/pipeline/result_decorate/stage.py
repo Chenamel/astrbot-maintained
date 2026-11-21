@@ -189,10 +189,7 @@ class ResultDecorateStage(Stage):
                 )
                 return
 
-        # Last line of defence: a plugin asked the model to emit control tags
-        # (quote/mention/refuse) and was supposed to parse them back. If any
-        # slipped through -- hook order, a code block, an intermediate turn --
-        # they would reach the group as literal text.
+        # Remove only leading leftover controls; body text and code stay literal.
         if (pending := event.get_result()) is not None and pending.chain:
             stripped = strip_control_tags(pending.chain)
             if stripped:

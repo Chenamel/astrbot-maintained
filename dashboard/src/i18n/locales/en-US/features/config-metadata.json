@@ -500,9 +500,22 @@
           "description": "Show Tool Call Information",
           "hint": "When a tool is called, also send a message containing the tool name."
         },
+        "tool_call_notice_mode": {
+          "description": "Tool Call Notification Style",
+          "labels": ["Text", "QQ Group Reaction"],
+          "hint": "Use reactions instead of tool-status text in QQ groups. Private chats keep normal text notifications because QQ does not support private-message reactions. Unsupported platforms or rejected reactions fall back to text."
+        },
+        "tool_call_react_ids": {
+          "description": "Tool Notification Emoji IDs",
+          "hint": "Comma-separated numeric QQ emoji IDs, tried in order, for example 182,187. Text is used if all attempts fail."
+        },
+        "tool_call_react_only_tools": {
+          "description": "Use Reactions Only for These Tools",
+          "hint": "Leave empty for all tools, or enter comma-separated exact tool names. Other tools keep text notifications."
+        },
         "show_tool_call_result": {
           "description": "Output Tool Call Results",
-          "hint": "Only takes effect when \"Show Tool Call Information\" is enabled, and shows at most 70 characters."
+          "hint": "Requires Show Tool Call Information. Text shows at most 70 characters. Reaction mode notifies after the result arrives and hides this summary when the reaction succeeds."
         },
         "buffer_intermediate_messages": {
           "description": "Merge Agent Intermediate Messages",

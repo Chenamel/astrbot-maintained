@@ -160,6 +160,9 @@ DEFAULT_CONFIG = {
         "prompt_prefix": "{{prompt}}",
         "streaming_response": False,
         "show_tool_use_status": False,
+        "tool_call_notice_mode": "text",
+        "tool_call_react_ids": "182,187",
+        "tool_call_react_only_tools": "",
         "show_tool_call_result": False,
         "buffer_intermediate_messages": False,
         "max_quoted_fallback_images": 20,
@@ -3141,6 +3144,12 @@ CONFIG_METADATA_2 = {
                     "show_tool_use_status": {
                         "type": "bool",
                     },
+                    "tool_call_notice_mode": {
+                        "type": "string",
+                        "options": ["text", "reaction"],
+                    },
+                    "tool_call_react_ids": {"type": "string"},
+                    "tool_call_react_only_tools": {"type": "string"},
                     "show_tool_call_result": {
                         "type": "bool",
                     },
@@ -4326,10 +4335,41 @@ CONFIG_METADATA_3 = {
                             "agent_runner.runner_type": "local",
                         },
                     },
+                    "provider_settings.tool_call_notice_mode": {
+                        "description": "工具调用提示方式",
+                        "type": "string",
+                        "options": ["text", "reaction"],
+                        "labels": ["文字提示", "QQ群表情回应"],
+                        "hint": "群聊可用表情代替工具状态文字；私聊仍使用正常工具文字提示（QQ 私聊不支持表情回应）。不支持的平台或贴表情失败时自动回退文字。",
+                        "condition": {
+                            "agent_runner.runner_type": "local",
+                            "provider_settings.show_tool_use_status": True,
+                        },
+                    },
+                    "provider_settings.tool_call_react_ids": {
+                        "description": "工具提示表情 ID",
+                        "type": "string",
+                        "hint": "QQ 表情数字 ID，英文逗号分隔，按顺序尝试，例如 182,187；全部失败时显示文字。",
+                        "condition": {
+                            "agent_runner.runner_type": "local",
+                            "provider_settings.show_tool_use_status": True,
+                            "provider_settings.tool_call_notice_mode": "reaction",
+                        },
+                    },
+                    "provider_settings.tool_call_react_only_tools": {
+                        "description": "仅这些工具使用表情",
+                        "type": "string",
+                        "hint": "留空表示全部工具；否则填写完整工具名，英文逗号分隔，其他工具保留文字提示。",
+                        "condition": {
+                            "agent_runner.runner_type": "local",
+                            "provider_settings.show_tool_use_status": True,
+                            "provider_settings.tool_call_notice_mode": "reaction",
+                        },
+                    },
                     "provider_settings.show_tool_call_result": {
                         "description": "输出工具调用结果",
                         "type": "bool",
-                        "hint": "仅在输出工具调用信息启用时生效，展示结果前 70 个字符。",
+                        "hint": "仅在输出工具调用信息启用时生效，文字提示展示结果前 70 个字符；表情模式在结果返回后通知，回应成功时不再显示该摘要。",
                         "condition": {
                             "agent_runner.runner_type": "local",
                             "provider_settings.show_tool_use_status": True,

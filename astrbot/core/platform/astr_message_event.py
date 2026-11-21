@@ -621,6 +621,19 @@ class AstrMessageEvent(abc.ABC):
         )
         self._has_send_oper = True
 
+    async def try_react(self, emoji: str) -> bool:
+        """Try a native reaction and report acceptance, never send a fallback.
+
+        Args:
+            emoji: Platform-specific reaction identifier.
+
+        Returns:
+            False unless the adapter implements confirmed native reactions.
+            Existing ``react`` implementations and their return values remain
+            independent for backwards compatibility.
+        """
+        return False
+
     async def react(self, emoji: str) -> None:
         """对消息添加表情回应。
 

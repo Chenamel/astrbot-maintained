@@ -68,3 +68,54 @@ def test_hook_timing_mode_round_trips_and_rejects_unknown_values():
         assert runtime.hook_timing_mode() == runtime.HOOK_TIMING_LEGACY
     finally:
         core_config.set_hook_timing_mode(original)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "value,expected",
+    [(True, True), (False, False), (None, False), (1, False), ({}, False)],
+)
+async def test_native_reaction_requires_explicit_true(value, expected):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from astrbot.api.platform import MessageType
+
+    event = SimpleNamespace(
+        get_platform_name=lambda: "aiocqhttp",
+        get_message_type=lambda: MessageType.GROUP_MESSAGE,
+        try_react=AsyncMock(return_value=value),
+        react=AsyncMock(),
+    )
+    assert await runtime.try_react(event, "182") is expected
+    event.try_react.assert_awaited_once_with("182")
+    event.react.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("emoji", [None, 182, "", "１２３", "abc", "1,2", " 182"])
+async def test_native_reaction_rejects_invalid_ids_without_calling_adapter(emoji):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    event = SimpleNamespace(try_react=AsyncMock(), react=AsyncMock())
+    assert await runtime.try_react(event, emoji) is False
+    event.try_react.assert_not_awaited()
+    event.react.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_native_reaction_missing_capability_does_not_use_legacy_react():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from astrbot.api.platform import MessageType
+
+    event = SimpleNamespace(
+        get_platform_name=lambda: "aiocqhttp",
+        get_message_type=lambda: MessageType.GROUP_MESSAGE,
+        react=AsyncMock(),
+    )
+    assert await runtime.try_react(event, "182") is False
+    assert await runtime.try_react(None, "182") is False
+    event.react.assert_not_awaited()

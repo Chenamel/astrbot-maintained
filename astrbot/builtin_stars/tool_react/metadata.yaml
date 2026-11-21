@@ -1,4 +1,4 @@
 name: tool_react
-desc: 内置：工具执行完用贴表情代替文字（比如点歌成功只贴个表情）。仅 QQ 平台。
+desc: 内置兼容选项：工具执行后追加QQ群表情回应。替代工具状态文字请在AI配置中选择表情方式；私聊仍显示文字。
 author: maintained-fork
 version: 0.1.0
