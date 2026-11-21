@@ -31,7 +31,7 @@ MANIFEST_PATH = REPO_ROOT / "maintained" / "installed_manifest.json"
 #: Six core entries are builtin-plugin assets (``bot_info`` and
 #: ``tool_react``: ``main.py`` + ``_conf_schema.json`` + ``metadata.yaml``),
 #: which ``apply_patches`` also has to ship.
-EXPECTED_ENTRY_COUNT = 79
+EXPECTED_ENTRY_COUNT = 76
 
 
 def _manifest() -> dict:
@@ -95,13 +95,20 @@ def test_every_touched_core_file_is_listed():
 
     The comparison is against ``base_ref`` rather than the previous commit: what
     matters is whether the file differs from that baseline, not whether the
-    last patch touched it.
+    last patch touched it. Deletions are excluded: the manifest maps a path to
+    the bytes ``apply_patches`` must write, and a path the fork removed has
+    nothing left to deploy.
     """
     base = _base_ref()
     changed = {
         line.strip()
         for line in _git(
-            "diff", "--name-only", f"{base}..HEAD", "--", "astrbot/"
+            "diff",
+            "--name-only",
+            "--diff-filter=d",
+            f"{base}..HEAD",
+            "--",
+            "astrbot/",
         ).splitlines()
         if line.strip()
     }
