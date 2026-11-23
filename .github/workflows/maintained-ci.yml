@@ -3,7 +3,7 @@ name: Maintained Fork CI
 on:
   push:
     branches:
-      - maintained/v4.28.2
+      - maintained/main
   pull_request:
   workflow_dispatch:
 
